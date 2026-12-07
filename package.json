@@ -1,0 +1,21 @@
+{
+  "name": "fhir",
+  "private": true,
+  "type": "module",
+  "procs": {
+    "src": "src",
+    "label": "FHIR Community",
+    "icon": "ph-heartbeat",
+    "optional": true,
+    "description": "Mirror public FHIR community sources into Postgres — chat.fhir.org (Zulip) and HL7 FHIR JIRA issues with comments — with search, hot discussions, issue-to-chat links and News digests.",
+    "domains": [
+      "chat.fhir.org",
+      "jira.hl7.org"
+    ]
+  },
+  "version": "0.2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/HealthSamurai/hyper-fhir.git"
+  }
+}
