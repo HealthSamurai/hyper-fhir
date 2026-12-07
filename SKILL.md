@@ -63,7 +63,8 @@ await ctx.fns.fhir.jiraList({ specification: "US Core", groupBy: "status" });   
 
 - **Query syntax** is PostgreSQL websearch: bare words are ANDed, `"quoted phrase"` is exact, `OR`, `-word`.
   English stemming applies (`bindings` finds `binding`). FHIRPath calls and element paths are split at `.`, `()`
-  and `[]` on both sides, so `Patient.name.hasValue()`, `hasValue()` and `hasValue` all match the same issues.
+  and `[]` on both sides, so `Patient.name.hasValue()`, `hasValue()` and `hasValue` all match the same issues. Version
+  numbers split the same way (`R4.0.1` → `R4 0 1`), which only widens a match.
 - **Ranking**: issues whose title (with the key) holds every term come first; then title > resolution and related
   artifacts > description; matching comments add a small bonus. `matchedIn` says `issue`, `comments` or `both`.
 - **Narrow, do not lengthen the query.** A spec name in the query (`fhirpath hasValue`) must also appear in the issue
