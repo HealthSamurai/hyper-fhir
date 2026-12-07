@@ -28,7 +28,8 @@ export default async function (ctx: Context, _session: Session | null, opts: {
     /** Maximum hits. @default 20 @minimum 1 @maximum 200 */
     limit?: number;
 }): Promise<any[]> {
-    const q = String(opts.query ?? "").trim();
+    // Paths and FHIRPath calls (Patient.name.hasValue()) are split the same way the index splits them.
+    const q = String(opts.query ?? "").replace(/[.()\[\]]/g, " ").trim();
     if (!q) throw new Error("fhir.jiraSearch requires query");
     const limit = Math.max(1, Math.min(200, opts.limit ?? 20));
     const where: string[] = [], filters: any[] = [];
@@ -39,7 +40,7 @@ export default async function (ctx: Context, _session: Session | null, opts: {
     const rows = await ctx.fns.procs.db.select({
         sql: `WITH q AS (SELECT websearch_to_tsquery('english', ?) tq),
         ih AS (SELECT i.key, ts_rank('{0.02,0.05,0.2,1.0}', i.tsv, q.tq)
-                             + CASE WHEN to_tsvector('english', i.key || ' ' || i.title) @@ q.tq THEN 1 ELSE 0 END r
+                             + CASE WHEN to_tsvector('english', i.key || ' ' || regexp_replace(i.title, '[.()\\[\\]]', ' ', 'g')) @@ q.tq THEN 1 ELSE 0 END r
                FROM fhir.jira_issues i, q WHERE i.tsv @@ q.tq),
         ch AS (SELECT c.issue_key key, count(*) n, max(ts_rank_cd(c.tsv, q.tq)) r FROM fhir.jira_comments c, q WHERE c.tsv @@ q.tq GROUP BY 1),
         hits AS (SELECT coalesce(ih.key, ch.key) key, coalesce(ih.r,0) + coalesce(ch.r,0)*0.1 + ln(1+coalesce(ch.n,0))*0.02 score,

@@ -28,33 +28,82 @@ through `news.put` and `news.summarize`.
 
 ## JIRA
 
+### What is in it
+
+The HL7 JIRA project **"FHIR Specification Feedback"** (keys `FHIR-*`): every change request, technical
+correction, question and comment raised against the FHIR core specification and against ~210 implementation guides
+and related specs, from 2014 to today (≈45 000 issues, ≈75 000 comments), refreshed hourly. Each issue is a decision
+record: what was asked, how the HL7 work group resolved it, the vote, and in which version it was applied.
+
+| field | what it tells you |
+|---|---|
+| `specification` | the spec the issue is raised against, with a " (FHIR)" suffix: `FHIR Core (FHIR)` ≈15k, `US Core (FHIR)` ≈2k, `FHIRPath (FHIR)` ≈480, `AU Core (FHIR)`, `US QI Core (FHIR)`, … |
+| `work_group` | the HL7 work group that owns it: `FHIR Infrastructure`, `Terminology Infrastructure`, `Orders & Observations`, … (44 in all) |
+| `type` | `Change Request` (≈80%), `Technical Correction`, `Question`, `Comment` |
+| `status` | Submitted → Triaged → Waiting for Input → Resolved - change required / Resolved - No Change → Applied → Published; also Duplicate, Deferred |
+| `resolution` | Persuasive, Persuasive with Modification, Not Persuasive, Not Persuasive with Modification, Considered - Question answered / No action required, Retracted, Duplicate, Unresolved |
+| `resolution_description` | **the decision text** — read this first |
+| `vote`, `vote_date` | e.g. `Grahame Grieve/Corey Spears: 11-0-0` (mover/seconder: for-against-abstain) |
+| `related_artifacts`, `related_pages`, `related_sections`, `related_url` | which resource, page or section of the spec it is about |
+| `raised_in_version`, `applied_for_version` | spec version the issue was raised against / fixed in |
+| `related_issues`, `duplicate_issue` | parsed into `fhir.jira_issue_links` |
+| comments | the discussion inside JIRA, oldest first |
+| chat topics | chat.fhir.org topics whose messages mention the key (`fhir.jira_chat_links`) |
+
+### How to search
+
 ```ts
-await ctx.fns.fhir.jiraSearch({ query: "additional bindings" });               // issues + comments, ranked
+await ctx.fns.fhir.jiraSearch({ query: "fhirpath hasValue" });                      // ranked issues
+await ctx.fns.fhir.jiraSearch({ query: "hasValue", specification: "FHIRPath" });     // only the FHIRPath spec
 await ctx.fns.fhir.jiraSearch({ query: "must support", specification: "US Core", status: "Triaged" });
-await ctx.fns.fhir.jiraIssue({ key: "FHIR-48479" });                          // fields, comments, linked + similar issues, chat topics
-await ctx.fns.fhir.jiraList({ workGroup: "Terminology", days: 30 });           // filter, newest first
-await ctx.fns.fhir.jiraList({ groupBy: "work_group" });                       // counts per work group
-await ctx.fns.fhir.jiraRefresh({});                                           // what the hourly cron runs: jiraSync + jiraLinks
-await ctx.fns.fhir.jiraSync({});                                              // pull changes since the newest cached issue
-await ctx.fns.fhir.jiraLinks({});                                             // link FHIR-12345 mentions in chat messages
-await ctx.fns.fhir.jiraImport({ dir: "/path/to/bulk" });                      // seed from a directory of XML exports
+await ctx.fns.fhir.jiraIssue({ key: "FHIR-53811" });          // decision, vote, comments, linked + similar, chat topics
+await ctx.fns.fhir.jiraList({ workGroup: "Terminology", days: 30 });                  // recent, newest first
+await ctx.fns.fhir.jiraList({ specification: "US Core", groupBy: "status" });         // counts per status
 ```
 
-Tables: `fhir.jira_issues` (key, title, description, status, resolution, specification, work_group,
-resolution_description, related_*, vote, …, `tsv`), `fhir.jira_comments` (id, issue_key, author, created_at, body,
-`tsv`), `fhir.jira_issue_links` (related / duplicate keys parsed from the issue fields), `fhir.jira_chat_links`
-(issue key ↔ chat message and topic), `fhir.jira_sync_runs` (one row per import/sync with counts and error).
+- **Query syntax** is PostgreSQL websearch: bare words are ANDed, `"quoted phrase"` is exact, `OR`, `-word`.
+  English stemming applies (`bindings` finds `binding`). FHIRPath calls and element paths are split at `.`, `()`
+  and `[]` on both sides, so `Patient.name.hasValue()`, `hasValue()` and `hasValue` all match the same issues.
+- **Ranking**: issues whose title (with the key) holds every term come first; then title > resolution and related
+  artifacts > description; matching comments add a small bonus. `matchedIn` says `issue`, `comments` or `both`.
+- **Narrow, do not lengthen the query.** A spec name in the query (`fhirpath hasValue`) must also appear in the issue
+  text; prefer `specification: "FHIRPath"`. Filters are case-insensitive substrings: `specification`,
+  `workGroup`, `status`, `days` (updated within). `jiraList` adds `resolution`, `type`, `reporter`, `groupBy`.
+- **The same topic sits under several specs.** FHIRPath behaviour is decided in both `FHIRPath (FHIR)` (the language)
+  and `FHIR Core (FHIR)` (FHIR-specific functions such as `hasValue()` and `getValue()`), and IGs raise their own
+  issues (`eu-lab-1 … should be changed to hasValue()`). Search without a spec filter first, then narrow.
+- **Read the decision, not just the title.** Status `Duplicate` points elsewhere (`linked`), `Resolved - No Change`
+  with `Not Persuasive` means rejected, `Applied`/`Published` means it is in the spec. A long-standing question
+  usually has several issues over the years — read them newest first.
+- **Then the chat.** `jiraIssue(...).discussions` lists chat.fhir.org topics that mention the key, people first,
+  github/CI bot channels last; read one with `fhir.thread({ topicId })`. In the other direction, find the posts
+  that cite an issue by searching the chat for its key.
+- **For counts and anything else** use SQL over `fhir.jira_issues` / `fhir.jira_comments` (`tsv` columns hold the
+  search vectors): e.g. issues per work group per year, open issues on a resource.
+
+Example — "how does FHIRPath `hasValue()` behave?": `jiraSearch({ query: "hasValue" })` gives FHIR-12290 (defined
+for primitives, Published), FHIR-41458 and FHIR-53811 (return value clarified, Applied), FHIR-44742 (extending it to
+System primitives — Not Persuasive), FHIR-51612 (Duplicate) and FHIR-57057 (an IG moving its invariants to
+`hasValue()`). `Patient.name.hasValue()` as a query matches only issues that mention all three words — FHIR-53948. `jiraIssue({ key: "FHIR-53811" })` has the decision
+text, the vote (11-0-0) and the chat topic `#fhirpath > hasValue`.
+
+### Loading and freshness
+
+```ts
+await ctx.fns.fhir.jiraRefresh({});                     // what the hourly cron runs: jiraSync + jiraLinks
+await ctx.fns.fhir.jiraSync({ days: 3 });               // pull changes of the last days (default: resume)
+await ctx.fns.fhir.jiraLinks({ full: true });           // rebuild FHIR-12345 mentions from chat messages
+await ctx.fns.fhir.jiraImport({ dir: "/path/to/bulk" }); // seed history from a directory of XML exports
+```
+
+Tables: `fhir.jira_issues`, `fhir.jira_comments`, `fhir.jira_issue_links`, `fhir.jira_chat_links`,
+`fhir.jira_sync_runs` (one row per import/sync with counts and the error, if any).
 
 **Where the data comes from.** jira.hl7.org serves an anonymous XML export of a JQL search:
-`/sr/jira.issueviews:searchrequest-xml/temp/SearchRequest.xml?jqlQuery=…&tempMax=1000&pager/start=N`. No login
-is needed for this public project, but the site answers **403 to requests without a browser User-Agent**.
-`fhir.jiraSync` asks one day at a time (`updated` within that day, ordered by update), paging by 1000, resumes from
-the newest cached `updated_at` minus a day, and never lets an older copy overwrite a newer one. This is the same
-export Gino Canessa's [JiraFhirUtils](https://github.com/GinoCanessa/JiraFhirUtils) uses (`download` command; it
-sends a login cookie). History before the first sync is seeded with `fhir.jiraImport` from his `bulk.tar.gz`
-archive (weekly/daily `*.xml` files, 2015 → Sep 2025).
-
-`fhir-jira-sync` runs `fhir.jiraRefresh` hourly. Search uses PostgreSQL websearch syntax (`"quoted phrase"`, `OR`,
-`-word`); an issue whose title holds every term ranks first, then field weights (title, then resolution and related
-artifacts, then description), with comment hits as a small bonus. A busy JIRA day (a bulk edit can touch 500+
-issues) is fetched in pages of 200; a run cut by `maxRequests` or an error resumes from the newest cached update.
+`/sr/jira.issueviews:searchrequest-xml/temp/SearchRequest.xml?jqlQuery=…&tempMax=200&pager/start=N`. No login is
+needed for this public project, but the site answers **403 to requests without a browser User-Agent**.
+`fhir.jiraSync` asks one day at a time (`updated` within that day), pages by 200 (a bulk edit can touch 500+ issues
+in a day), retries on timeouts, resumes from the newest cached update, and never lets an older copy overwrite a
+newer one. This is the export Gino Canessa's [JiraFhirUtils](https://github.com/GinoCanessa/JiraFhirUtils) uses
+(`download`, with a login cookie); history before the first sync is seeded with `fhir.jiraImport` from his
+`bulk.tar.gz` (weekly/daily `*.xml`, 2015 → Sep 2025). `fhir-jira-sync` runs `fhir.jiraRefresh` hourly.

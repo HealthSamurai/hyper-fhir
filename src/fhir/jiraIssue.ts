@@ -27,7 +27,7 @@ export default async function (ctx: Context, _session: Session | null, opts: {
               SELECT ${pick}, round(ts_rank_cd(i.tsv, q.tq)::numeric,4) score FROM fhir.jira_issues i, q
               WHERE i.tsv @@ q.tq AND i.key <> ? AND NOT (i.key = ANY(?::text[])) AND (?::text IS NULL OR i.specification = ?)
               ORDER BY ts_rank_cd(i.tsv, q.tq) DESC LIMIT ?`,
-        params: [issue.title, key, linkedKeys, issue.specification, issue.specification, n],
+        params: [String(issue.title ?? "").replace(/[.()\[\]]/g, " "), key, linkedKeys, issue.specification, issue.specification, n],
     }) : [];
     return { ...issue, url: `https://jira.hl7.org/browse/${key}`, comments, linked, similar, discussions: (await ctx.fns.procs.db.select({
         // A github/CI mirror channel (one author over 90% of its messages, like the fhircast-github bot) names the
